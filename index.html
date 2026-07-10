@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Security Checkpoint</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+    
+    <style>
+        body {
+            margin: 0;
+            /* Premium, static deep slate gradient */
+            background: radial-gradient(circle at 50% 0%, #1e293b 0%, #020617 100%);
+            color: white;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden; 
+        }
+
+        /* Clean Glassmorphism Panel */
+        .security-panel {
+            background: rgba(15, 23, 42, 0.4);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            padding: 40px;
+            border-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.08); 
+            box-shadow: 0 25px 50px -12px rgba(0,0,0,0.7);
+            display: flex;
+            gap: 40px;
+            z-index: 10; 
+        }
+
+        .camera-container {
+            position: relative;
+            width: 480px;
+            height: 360px;
+            border-radius: 16px;
+            overflow: hidden;
+            background: #000;
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1);
+        }
+
+        #my-camera, #my-canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+        }
+
+        #my-canvas { z-index: 10; }
+
+        /* Control Panel */
+        .controls {
+            display: flex;
+            flex-direction: column;
+            width: 260px;
+        }
+
+        h2 { 
+            margin-top: 0; 
+            font-weight: 500; 
+            letter-spacing: -0.5px; 
+            color: #f8fafc;
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+        }
+        
+        p.subtitle {
+            font-size: 14px; 
+            color: #94a3b8; 
+            line-height: 1.5;
+            margin-top: 0;
+            margin-bottom: 24px;
+        }
+        
+        button {
+            padding: 16px;
+            font-size: 16px;
+            font-weight: 600;
+            background-color: #0ea5e9; /* Professional sharp blue */
+            color: white;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        button:hover { 
+            background-color: #0284c7;
+            transform: translateY(-2px);
+        }
+        button:active {
+            transform: translateY(0);
+        }
+
+        #captured-face {
+            margin-top: 24px;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 12px;
+            width: 140px;
+            height: 140px;
+            object-fit: cover;
+            display: none;
+            align-self: center;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+        }
+
+        #server-status {
+            margin-top: auto;
+            font-size: 13px;
+            font-weight: 500;
+            color: #64748b;
+            text-align: center;
+            background: rgba(0,0,0,0.2);
+            padding: 10px;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="security-panel">
+        <div>
+            <h2>Live Feed</h2>
+            <div class="camera-container">
+                <video id="my-camera" autoplay playsinline></video>
+                <canvas id="my-canvas"></canvas>
+            </div>
+        </div>
+
+        <div class="controls">
+            <h2>Authentication</h2>
+            <p class="subtitle">Align face in frame and click to securely verify your identity.</p>
+            
+            <button id="scan-btn">Scan Identity</button>
+            <img id="captured-face" alt="Scanned Face" />
+            
+            <div id="server-status">Status: Waiting for input...</div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. FACE DETECTION ENGINE (MediaPipe)
+        // ==========================================
+        const video = document.getElementById('my-camera');
+        const canvas = document.getElementById('my-canvas');
+        const ctx = canvas.getContext('2d');
+        const capturedImage = document.getElementById('captured-face');
+        const scanBtn = document.getElementById('scan-btn');
+        const statusText = document.getElementById('server-status');
+
+        let latestFaceBox = null;
+
+        const faceDetection = new FaceDetection({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${file}`;
+        }});
+        faceDetection.setOptions({ model: 'short', minDetectionConfidence: 0.5 });
+
+        faceDetection.onResults((results) => {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            latestFaceBox = null;
+
+            if (results.detections.length > 0) {
+                const box = results.detections[0].boundingBox;
+                
+                const x = box.xCenter * canvas.width - (box.width * canvas.width / 2);
+                const y = box.yCenter * canvas.height - (box.height * canvas.height / 2);
+                const w = box.width * canvas.width;
+                const h = box.height * canvas.height;
+
+                latestFaceBox = { x, y, w, h };
+
+                // Draw a sleek, clean bounding box
+                ctx.beginPath();
+                ctx.rect(x, y, w, h);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#0ea5e9'; 
+                ctx.stroke();
+            }
+        });
+
+        const camera = new Camera(video, {
+            onFrame: async () => { await faceDetection.send({image: video}); },
+            width: 480, height: 360
+        });
+        camera.start();
+
+        // ==========================================
+        // 2. SECURE PIPELINE HANDLER (Fetch POST API)
+        // ==========================================
+        scanBtn.addEventListener('click', async () => {
+            if (!latestFaceBox) {
+                statusText.innerText = "Error: No face detected.";
+                statusText.style.color = "#f87171";
+                return;
+            }
+
+            statusText.innerText = "Status: Processing...";
+            statusText.style.color = "#fbbf24";
+
+            const cropCanvas = document.createElement('canvas');
+            cropCanvas.width = latestFaceBox.w;
+            cropCanvas.height = latestFaceBox.h;
+            const cropCtx = cropCanvas.getContext('2d');
+
+            cropCtx.drawImage(
+                video, 
+                latestFaceBox.x, latestFaceBox.y, latestFaceBox.w, latestFaceBox.h, 
+                0, 0, latestFaceBox.w, latestFaceBox.h                              
+            );
+
+            const faceDataUrl = cropCanvas.toDataURL('image/jpeg');
+            capturedImage.src = faceDataUrl;
+            capturedImage.style.display = 'block';
+
+            try {
+                // UPDATED: This now points to your secure, live ngrok tunnel!
+                const response = await fetch('https://say-plus-properly.ngrok-free.dev/verify-face', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image_data: faceDataUrl })
+                });
+
+                const result = await response.json();
+                
+                if(result.access === "GRANTED") {
+                    statusText.innerText = `Status: ${result.access}`;
+                    statusText.style.color = "#4ade80"; 
+                } else {
+                    statusText.innerText = `Status: ${result.access}`;
+                    statusText.style.color = "#f87171"; 
+                }
+
+            } catch (error) {
+                console.error(error);
+                statusText.innerText = "Error: Cannot connect to server.";
+                statusText.style.color = "#f87171";
+            }
+        });
+    </script>
+</body>
+</html>
